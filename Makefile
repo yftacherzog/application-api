@@ -16,16 +16,29 @@ generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and
 	$(CONTROLLER_GEN) object:headerFile="hack/boilerplate.go.txt" paths="./..."
 
 CONTROLLER_GEN = $(shell pwd)/bin/controller-gen
-controller-gen: ## Download controller-gen locally if necessary.
-	$(call go-get-tool,$(CONTROLLER_GEN),sigs.k8s.io/controller-tools/cmd/controller-gen@v0.16.3)
+controller-gen: ## Download controller-gen locally if necessary. Uses Go 1.24 toolchain to avoid golang.org/x/tools build failure on Go 1.25+.
+	@[ -f $(CONTROLLER_GEN) ] || { \
+		set -e ;\
+		TMP_DIR=$$(mktemp -d) ;\
+		cd $$TMP_DIR ;\
+		go mod init tmp ;\
+		echo "Downloading sigs.k8s.io/controller-tools/cmd/controller-gen@v0.16.3" ;\
+		GOTOOLCHAIN=go1.24.0 GOBIN=$(PROJECT_DIR)/bin go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.16.3 ;\
+		rm -rf $$TMP_DIR ;\
+	}
 
 KUSTOMIZE = $(shell pwd)/bin/kustomize
 kustomize: ## Download kustomize locally if necessary.
 	$(call go-get-tool,$(KUSTOMIZE),sigs.k8s.io/kustomize/kustomize/v4@v4.5.2)
 
+# ENVTEST_K8S_VERSION: use 1.25+ (e.g. 1.29.0) to catch CRD CEL/cost regressions.
+# ENVTEST_VERSION: use release-0.19 or later so setup-envtest downloads from the new registry
+# (https://github.com/kubernetes-sigs/kubebuilder/discussions/4082 — old GCS bucket returns 401).
+ENVTEST_K8S_VERSION ?= 1.29.0
+ENVTEST_VERSION ?= release-0.19
 ENVTEST = $(shell pwd)/bin/setup-envtest
-envtest: ## Download envtest-setup locally if necessary.
-	$(call go-get-tool,$(ENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest@395cfc7486e652d19fe1b544a436f9852ba26e4f)
+envtest: ## Download setup-envtest locally (use release-0.19+ for new envtest binary registry).
+	$(call go-get-tool,$(ENVTEST),sigs.k8s.io/controller-runtime/tools/setup-envtest@$(ENVTEST_VERSION))
 
 install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
 	$(KUSTOMIZE) build config/crd | kubectl apply -f -
